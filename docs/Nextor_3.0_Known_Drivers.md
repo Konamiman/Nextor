@@ -15,6 +15,7 @@ These are the known device drivers available for Nextor 3:
 | OCM | 1chipMSX and other similar FPGA-based machines | [KdL Index!](https://gnogni.altervista.org/) |
 | MEGA-SCSI | MEGA-SCSI SCSI cartridges by ESE Artists' Factory (normal model and the model with SCC, "WAVE-SCSI"); the ROM image is written to the cartridge's SRAM with the NXMGINST installer | [John Doe's Reports](https://miyashu.github.io/johndoe/#nxmg) |
 | SD Mapper v1 | FBLabs SD Mapper v1 (SD/SDHC card interface with mapper and MegaRAM) | [polileco/SDMapperV1-Nextor-driver](https://github.com/polileco/SDMapperV1-Nextor-driver) |
+| RiskyMSX | RiskyMSX flash ROM cartridge | [arkadiuszmakarenko/RISKYMSX](https://github.com/arkadiuszmakarenko/RISKYMSX) |
 
 Additionally, the Nextor repository itself contains [the standalone ROM driver](https://github.com/Konamiman/Nextor/blob/HEAD/source/drivers/standalone-rom-driver.asm) (a dummy driver that doesn't handle any real hardware, used to build the standalone Nextor ROMs) and [an example RAM-loadable driver](https://github.com/Konamiman/Nextor/blob/HEAD/source/drivers/ram-driver-example.asm); both are useful as reference code when developing a new driver.
 
