@@ -332,6 +332,147 @@ PS_EMU_SIG_END:
 
 ;=============================================================================
 ;
+;   FIND_RAM_DATA: bring the one-time boot data to the current page-2 RAM.
+;
+;   NEXBOOT (boot keys at A100h) and EMUFILE (disk emulation pointer at
+; A000h) write their data to the TPA, which is segment 1 of the primary
+; mapper; but at boot time the data is read from the RAM that the BIOS has
+; enabled in page 2, which isn't the primary mapper if this one is a bigger
+; mapper in another slot (it becomes the TPA only after MAP_SCAN, which
+; runs later). For example, the Gradiente Expert has 64K of plain RAM in
+; slot 2, so with a 1MB mapper in slot 3-3 the data was never found.
+;
+;   So for each of the two blocks, if its signature isn't in the current
+; page-2 RAM it's searched for at the same address in the page 2 of all the
+; other slots. If it's found, the block is copied to the current page-2 RAM
+; and its signature is erased in the original slot. Then all the code that
+; deals with the data before MAP_SCAN finds it in page 2, and SWAP_RAM_SLOT
+; in mapinit.mac moves it to the TPA when page-2 RAM changes.
+;
+;   This is called by the first Nextor kernel that gets initialized, right
+; before it reads the boot keys. The interrupt state is preserved
+; (RDSLT returns with interrupts disabled).
+;
+; Corrupts: AF, BC, DE, HL
+
+RAMDATA_LEN	equ	22	;Length of the blocks, signature included
+RAMKEYS_ADDRESS	equ	0A100h
+
+	PROC	FIND_RAM_DATA
+	ld	a,i		;P/V = IFF2
+	push	af
+	ld	hl,RAMKEYS_ADDRESS
+	ld	de,FRD_KEYS_SIG
+	ld	b,FRD_KEYS_SIG_END-FRD_KEYS_SIG
+	call	FRD_BLOCK
+	ld	hl,EMU_RAM_ADDRESS
+	ld	de,PS_EMU_SIG
+	ld	b,PS_EMU_SIG_END-PS_EMU_SIG
+	call	FRD_BLOCK
+	pop	af
+	ret	po		;Interrupts were disabled
+	ei
+	ret
+
+	;Process one block.
+	;Input: HL = address, DE = signature, B = signature length
+
+FRD_BLOCK:
+	push	hl
+	push	de
+	push	bc
+	call	PS_COMPARE
+	pop	bc
+	pop	de
+	pop	hl
+	ret	z		;Already in the current page-2 RAM
+
+	xor	a		;A = slot to search, same loop as MAP_SCAN
+FRD_PRIM:
+	push	hl
+	push	af
+	and	3
+	ld	hl,EXPTBL
+	add	a,l
+	ld	l,a
+	pop	af
+	bit	7,(hl)
+	pop	hl
+	jr	z,FRD_SLOT
+	set	7,a
+FRD_SLOT:
+	call	FRD_MATCH
+	jr	z,FRD_FOUND
+	bit	7,a
+	jr	z,FRD_NEXT_PRIM
+	add	a,4		;Next subslot
+	bit	4,a
+	jr	z,FRD_SLOT
+FRD_NEXT_PRIM:
+	inc	a
+	and	3
+	jr	nz,FRD_PRIM
+	ret			;Not found anywhere
+
+	;Found in slot A: copy it to the current page-2 RAM
+	;and erase the signature in the slot.
+
+FRD_FOUND:
+	ld	b,RAMDATA_LEN
+	push	hl
+FRD_COPY:
+	push	af
+	push	bc
+	push	hl
+	call	RDSLT
+	pop	hl
+	ld	(hl),a
+	pop	bc
+	pop	af
+	inc	hl
+	djnz	FRD_COPY
+	pop	hl
+	ld	e,0
+	jp	WRSLT
+
+	;Check if the signature is at HL in slot A.
+	;Input:  A = slot, HL = address, DE = signature, B = signature length
+	;Output: Z if found
+	;Preserves A, BC, DE, HL
+
+FRD_MATCH:
+	push	hl
+	push	de
+	push	bc
+	ld	c,a
+FRDM_LOOP:
+	push	bc
+	push	de
+	ld	a,c
+	call	RDSLT		;Corrupts AF, BC, DE
+	pop	de
+	pop	bc
+	ex	de,hl
+	cp	(hl)
+	ex	de,hl
+	jr	nz,FRDM_END
+	inc	hl
+	inc	de
+	djnz	FRDM_LOOP
+FRDM_END:
+	ld	a,c
+	pop	bc
+	pop	de
+	pop	hl
+	ret
+
+FRD_KEYS_SIG:
+	db	"NEXTOR_BOOT_KEYS",0
+FRD_KEYS_SIG_END:
+
+
+;=============================================================================
+;
 ;   PS_GET_EMU: get the pointer for the persistent disk emulation mode.
 ;
 ;   This is called by the master kernel once its driver is initialized.

@@ -24,3 +24,4 @@
 	jentry	NEW_UPB6
 	jentry	F_BFIN
 	jentry	CN_LINE6
+	jentry	FIND_RAM_DATA
