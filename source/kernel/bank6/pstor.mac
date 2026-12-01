@@ -351,14 +351,17 @@ PS_EMU_SIG_END:
 ;
 ;   This is called by the first Nextor kernel that gets initialized, right
 ; before it reads the boot keys. The interrupt state is preserved
-; (RDSLT returns with interrupts disabled).
+; (RDSLT returns with interrupts disabled), and so is A, which the caller
+; passes on to SCANKEYS (the keyboard layout returned by CHECK_IS_RUSSIAN).
 ;
-; Corrupts: AF, BC, DE, HL
+; Preserves: A
+; Corrupts:  F, BC, DE, HL
 
 RAMDATA_LEN	equ	22	;Length of the blocks, signature included
 RAMKEYS_ADDRESS	equ	0A100h
 
 	PROC	FIND_RAM_DATA
+	push	af
 	ld	a,i		;P/V = IFF2
 	push	af
 	ld	hl,RAMKEYS_ADDRESS
@@ -370,8 +373,10 @@ RAMKEYS_ADDRESS	equ	0A100h
 	ld	b,PS_EMU_SIG_END-PS_EMU_SIG
 	call	FRD_BLOCK
 	pop	af
-	ret	po		;Interrupts were disabled
+	jp	po,FRD_END	;Interrupts were disabled
 	ei
+FRD_END:
+	pop	af
 	ret
 
 	;Process one block.
