@@ -67,8 +67,13 @@ FROM mcr.microsoft.com/dotnet/runtime:${DOTNET_TAG} AS dotnet
 FROM --platform=$BUILDPLATFORM debian:${DEBIAN_TAG} AS kernelbuild
 ARG N80_VERSION LK80_VERSION LB80_VERSION SDCC_VERSION BUILDARCH
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
-        curl ca-certificates unzip make binutils sdcc libicu76 \
+# libicu is needed by the .NET runtime; its package name carries the ICU
+# version (libicu76 in trixie), so the newest one is picked to let DEBIAN_TAG
+# be any Debian release.
+RUN apt-get update \
+    && icu="$(apt-cache pkgnames libicu | grep -E '^libicu[0-9]+$' | sort -V | tail -1)" \
+    && apt-get install -y --no-install-recommends \
+        curl ca-certificates unzip make binutils sdcc "$icu" \
     && rm -rf /var/lib/apt/lists/*
 RUN sdcc --version | grep -q " ${SDCC_VERSION} " \
     || { echo "SDCC_VERSION=${SDCC_VERSION} but Debian's sdcc is: $(sdcc --version | head -1)" >&2; exit 1; }
@@ -154,10 +159,13 @@ ARG NEXTOR_VERSION N80_VERSION LK80_VERSION LB80_VERSION SDCC_VERSION \
 # Makefile), bash is the shell, sdcc is Debian's (see SDCC_VERSION; multi-arch,
 # the +dfsg packaging already omits the non-free PIC support), mtools provides
 # mformat/mcopy (the tools-disk image target), zip serves the tools-zip
-# target, libicu is needed by the .NET runtime. No host C compiler: mknexrom
-# is shipped prebuilt and Z80 C goes through sdcc.
-RUN apt-get update && apt-get install -y --no-install-recommends \
-        make binutils bash sdcc mtools zip libicu76 \
+# target, libicu is needed by the .NET runtime (the newest one, as in the
+# kernelbuild stage). No host C compiler: mknexrom is shipped prebuilt and Z80
+# C goes through sdcc.
+RUN apt-get update \
+    && icu="$(apt-cache pkgnames libicu | grep -E '^libicu[0-9]+$' | sort -V | tail -1)" \
+    && apt-get install -y --no-install-recommends \
+        make binutils bash sdcc mtools zip "$icu" \
     && rm -rf /var/lib/apt/lists/*
 RUN sdcc --version | grep -q " ${SDCC_VERSION} " \
     || { echo "SDCC_VERSION=${SDCC_VERSION} but Debian's sdcc is: $(sdcc --version | head -1)" >&2; exit 1; }

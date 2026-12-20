@@ -9,7 +9,7 @@
 # straight through to 'docker build', for example:
 #   docker/build.sh
 #   docker/build.sh -t ghcr.io/me/nextor-dev:3.0.1
-#   docker/build.sh --no-cache --build-arg SDCC_VERSION=4.4.0
+#   docker/build.sh --build-arg DEBIAN_TAG=bookworm-slim --build-arg SDCC_VERSION=4.2.0
 set -eu
 
 usage() { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; }
