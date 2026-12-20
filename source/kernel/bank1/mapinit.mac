@@ -436,11 +436,31 @@ SWAP_RAM_SLOT:
 ; in  the  old  page-3  RAM segment and we must make sure that the new one is
 ; correct.
 ;
+;   The one-time boot keys (A100h) and the one-time disk emulation pointer
+; (A000h) are also moved from the old page-2 RAM to the new one (segment 1
+; of the new mapper slot, the TPA page-2 segment). They have been gathered
+; into the old page-2 RAM by FIND_RAM_DATA in pstor.mac, the boot menu may
+; have written the keys there too, and from now on they're accessed (and
+; erased after use) in the TPA. Without this they would be lost, and the
+; keys left behind in the old RAM would be used again after a reset.
+;
 ;
 ; Entry:    (HL) = Required mapper RAM slot address
 ;
 ;
 		ld	a,(hl)
+;
+		ld	hl,-2*RAMDATA_LEN	;Take the one-time data from the
+		add	hl,sp			; old page-2 RAM into the stack,
+		ld	sp,hl			; which is part of the page-3 RAM
+		ex	de,hl			; that is copied to the new slot.
+		ld	hl,RAMKEYS_ADDRESS
+		ld	bc,RAMKEYS_SIG
+		call	RAMDATA_TAKE
+		ld	hl,RAMEMU_ADDRESS
+		ld	bc,RAMEMU_SIG
+		call	RAMDATA_TAKE
+;
 		push	af			;Remember the new mapper slot.
 ;
 		ld	h,80h			;Enable the required mapper
@@ -489,6 +509,90 @@ SWAP_RAM_SLOT:
 		cpl				; RAM segment.
 		ld	(hl),a
 no_exp_fix:
+		ld	hl,0			;Put the one-time data in the
+		add	hl,sp			; new page-2 RAM, which has
+		ld	de,RAMKEYS_ADDRESS	; segment 1 selected now.
+		call	RAMDATA_PUT
+		ld	de,RAMEMU_ADDRESS
+		call	RAMDATA_PUT
+		ld	sp,hl
+		ret
+;
+;
+;-----------------------------------------------------------------------------
+;
+;   One-time boot data blocks, see SWAP_RAM_SLOT. Both are 22 bytes long,
+; signature (with its terminating zero) included.
+;
+RAMKEYS_ADDRESS	equ	0A100h
+RAMEMU_ADDRESS	equ	0A000h
+RAMDATA_LEN	equ	22
+;
+RAMKEYS_SIG:	db	"NEXTOR_BOOT_KEYS",0
+RAMEMU_SIG:	db	"NEXTOR_EMU_DATA",0
+;
+;
+;   RAMDATA_TAKE: copy a block from page-2 RAM to a buffer and erase its
+; signature, or mark the buffer entry as empty (first byte 0) if the block
+; doesn't have its signature.
+;
+; Entry:    HL = Address of the block in page-2 RAM
+;	    BC = Signature of the block
+;	    DE = Buffer entry
+; Returns:  DE = Next buffer entry
+; Corrupts: F, BC, HL (A is preserved)
+;
+RAMDATA_TAKE:
+		push	af
+		push	hl
+		push	de
+		ld	d,b
+		ld	e,c
+take_cmp:	ld	a,(de)			;Compare up to the terminating
+		cp	(hl)			; zero, included.
+		jr	nz,take_none
+		inc	hl
+		inc	de
+		or	a
+		jr	nz,take_cmp
+;
+		pop	de
+		pop	hl
+		push	hl
+		ld	bc,RAMDATA_LEN
+		ldir
+		pop	hl
+		ld	(hl),b			;B=0: erase the signature
+		pop	af
+		ret
+;
+take_none:	pop	de
+		pop	hl
+		xor	a
+		ld	(de),a
+		ld	hl,RAMDATA_LEN
+		add	hl,de
+		ex	de,hl
+		pop	af
+		ret
+;
+;
+;   RAMDATA_PUT: copy a block taken by RAMDATA_TAKE to page-2 RAM,
+; or do nothing if the buffer entry is empty.
+;
+; Entry:    HL = Buffer entry
+;	    DE = Address of the block in page-2 RAM
+; Returns:  HL = Next buffer entry
+; Corrupts: AF, BC, DE
+;
+RAMDATA_PUT:
+		ld	bc,RAMDATA_LEN
+		ld	a,(hl)
+		or	a
+		jr	z,put_none
+		ldir
+		ret
+put_none:	add	hl,bc
 		ret
 ;
 ;

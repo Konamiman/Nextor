@@ -1154,6 +1154,8 @@ The N key is ignored when the keys come from RAM: it doesn't show the boot menu,
 
 Each Nextor kernel that gets disabled this way clears its own slot key bit, and the first Nextor kernel that boots normally erases the signature. If no Nextor kernel boots, the signature stays in RAM with the remaining bits, so it is used again in the next boot.
 
+A program that sets the one-time boot keys just needs to write them at A100h of the TPA, and then reset the computer. The TPA is in the primary memory mapper, which isn't necessarily the RAM that the BIOS enables in page 2 at boot time (e.g. a big mapper in a cartridge, when the computer has a smaller amount of RAM in another slot). That's why, if the signature isn't in the page 2 RAM at boot time, Nextor looks for it at A100h of the page 2 of all the other slots.
+
 ### 7.2. Disk emulation mode
 
 This section explains some details about the disk emulation mode (see _[3.9. Disk emulation mode](Nextor_3.0_User_Manual.md#39-disk-emulation-mode)_ in the user manual).
@@ -1202,6 +1204,8 @@ Nextor will enter the one-time disk emulation mode if it finds the following inf
 | A012h   | Absolute device sector number that contains the emulation data (4 bytes, little endian) |
 
 When this information is found, Nextor sets the first byte of the signature to zero before entering disk emulation mode, so that the emulation mode isn't entered again after a reset (RAM contents survive a reset, but not a power cycle).
+
+As with the one-time boot keys (see _[7.1. One-time boot keys](#71-one-time-boot-keys)_), this information is to be written in the TPA, and Nextor finds it even if the TPA isn't the RAM that the BIOS enables in page 2 at boot time.
 
 If the above information is not found, Nextor will enter the persistent disk emulation mode if it finds an emulation data pointer in the persistent storage of the primary controller, see _[7.4. Persistent storage](#74-persistent-storage)_ (the pointer consists of a device number, a sector number and the emulation flags, as in the one-time variant). The pointer can be removed with `CALL EMUKILL` in BASIC or with `EMUFILE k`. If the 0 key is pressed while booting the persistent storage is not read at all, so the computer boots normally, but the pointer is not removed.
 

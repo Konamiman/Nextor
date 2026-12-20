@@ -3139,6 +3139,10 @@ DO_KEYS_INIT:
     call CHECK_IS_RUSSIAN
     ld (I_AM_RUSSIAN##),a
 
+    ld hl,FIND_RAM_DATA##+8000h  ;Bring the RAM boot keys to page 2 if they're
+    ld (BK4_ADD##),hl            ;in another slot (e.g. in the TPA, written by
+    call C4PBK##                 ;NEXBOOT, but the TPA isn't the boot RAM)
+
     call SCANKEYS_RAM
     ld c,1
     jr z,DO_KEYS_INIT2
