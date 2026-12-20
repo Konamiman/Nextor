@@ -12,11 +12,20 @@
 # templates under sdk/templates), and the two kernel base-file variants built
 # from this repository's source.
 #
-# Nestor80 is the *framework-dependent* build (downloaded per target arch), so
-# the tools use the .NET runtime from the dotnet/runtime base. They target
-# .NET 6, so DOTNET_ROLL_FORWARD lets them run on this image's newer runtime.
-# SDCC is Debian's apt package (4.2.0; the +dfsg repackaging already omits the
-# non-free PIC support, and it is multi-arch).
+# The base is Debian (DEBIAN_TAG) because SDCC is Debian's apt package: it is
+# multi-arch, and Debian builds it the same way as the official upstream
+# binaries (without the treedec library), so it generates the same Z80 code as
+# the upstream tarball that .github/actions/setup-toolchain installs for the
+# CI. That matters: SDCC builds that differ only in how they were compiled
+# (e.g. Arch Linux's, which uses treedec) can make FDISK hundreds of bytes
+# bigger (issue #299). The +dfsg repackaging already omits the non-free PIC
+# support.
+#
+# Nestor80 is the *framework-dependent* build (downloaded per target arch).
+# There are no Debian-based dotnet/runtime images for the current .NET, so the
+# runtime is copied from the official image (DOTNET_TAG; Microsoft's Linux
+# runtime build is distro-agnostic glibc, it only needs ICU from apt). The
+# tools target .NET 6, so DOTNET_ROLL_FORWARD lets them run on it.
 #
 # Multi-arch strategy: the kernel base files are Z80 binaries -- architecture
 # independent -- so they are built ONCE on the build host's native arch
@@ -24,16 +33,20 @@
 # target image. Only the shipped *host* tools (N80/LK80/LB80/sdcc/mknexrom) are
 # per-target-arch.
 
-ARG DOTNET_TAG=8.0-bookworm-slim
+ARG DEBIAN_TAG=trixie-slim
+ARG DOTNET_TAG=10.0-noble
 # Nestor80 release tags follow <tool>-v<version> (n80-v1.3.7, lk80-v1.1.1,
 # lb80-v1.0), so the download URLs are derived from the versions alone.
 # These three lines are the single source of truth for the Nestor80 versions:
-# .github/workflows/ci.yaml parses them (expects exactly "ARG NAME=value"), so
-# keep that form. SDCC is the exception -- see the comment in ci.yaml.
+# .github/actions/setup-toolchain parses them (expects exactly
+# "ARG NAME=value"), so keep that form. SDCC is the exception -- see the
+# comment in .github/actions/setup-toolchain/action.yml.
 ARG N80_VERSION=1.3.7
 ARG LK80_VERSION=1.1.1
 ARG LB80_VERSION=1.0
-ARG SDCC_VERSION=4.2.0
+# The version of Debian's sdcc package in DEBIAN_TAG; the build fails if
+# they don't match. Keep it in sync with .github/actions/setup-toolchain.
+ARG SDCC_VERSION=4.5.0
 ARG MKNEXROM_VERSION=1.2
 ARG NEXTOR_VERSION=unknown
 # Build revision: bumped when the toolchain changes but the kernel doesn't.
@@ -41,16 +54,27 @@ ARG NEXTOR_VERSION=unknown
 ARG NEXTOR_IMAGE_REVISION=dev
 
 # ---------------------------------------------------------------------------
+# Stages: dotnet-build / dotnet -- only the source of the .NET runtime
+# (/usr/share/dotnet) for the build and the target arch respectively.
+# ---------------------------------------------------------------------------
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/runtime:${DOTNET_TAG} AS dotnet-build
+FROM mcr.microsoft.com/dotnet/runtime:${DOTNET_TAG} AS dotnet
+
+# ---------------------------------------------------------------------------
 # Stage: kernelbuild -- on the BUILD host's arch (no emulation). Produces the
 # architecture-independent kernel base files, shared by every target image.
 # ---------------------------------------------------------------------------
-FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/runtime:${DOTNET_TAG} AS kernelbuild
-ARG N80_VERSION LK80_VERSION LB80_VERSION BUILDARCH
+FROM --platform=$BUILDPLATFORM debian:${DEBIAN_TAG} AS kernelbuild
+ARG N80_VERSION LK80_VERSION LB80_VERSION SDCC_VERSION BUILDARCH
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        curl ca-certificates unzip make binutils sdcc \
+        curl ca-certificates unzip make binutils sdcc libicu76 \
     && rm -rf /var/lib/apt/lists/*
-ENV DOTNET_ROLL_FORWARD=LatestMajor
+RUN sdcc --version | grep -q " ${SDCC_VERSION} " \
+    || { echo "SDCC_VERSION=${SDCC_VERSION} but Debian's sdcc is: $(sdcc --version | head -1)" >&2; exit 1; }
+COPY --from=dotnet-build /usr/share/dotnet /usr/share/dotnet
+ENV DOTNET_ROOT=/usr/share/dotnet \
+    DOTNET_ROLL_FORWARD=LatestMajor
 
 # Nestor80 for the BUILD arch (these run here to assemble/link the kernel).
 RUN set -eux; \
@@ -91,7 +115,7 @@ RUN set -eux; \
 # Stage: tools -- per TARGET arch. Builds the host tools SHIPPED in the image:
 # the target-arch Nestor80 binaries and a target-arch mknexrom.
 # ---------------------------------------------------------------------------
-FROM mcr.microsoft.com/dotnet/runtime:${DOTNET_TAG} AS tools
+FROM debian:${DEBIAN_TAG} AS tools
 ARG N80_VERSION LK80_VERSION LB80_VERSION TARGETARCH
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -122,22 +146,26 @@ RUN gcc -O2 -o /opt/nextor/bin/mknexrom /tmp/mknexrom.c && rm -f /tmp/mknexrom.c
 # ---------------------------------------------------------------------------
 # Stage: runtime -- the final per-target-arch image.
 # ---------------------------------------------------------------------------
-FROM mcr.microsoft.com/dotnet/runtime:${DOTNET_TAG} AS runtime
+FROM debian:${DEBIAN_TAG} AS runtime
 ARG NEXTOR_VERSION N80_VERSION LK80_VERSION LB80_VERSION SDCC_VERSION \
     MKNEXROM_VERSION NEXTOR_IMAGE_REVISION
 
-# Nestor80 targets .NET 6; roll forward onto this image's .NET runtime.
-ENV DOTNET_ROLL_FORWARD=LatestMajor
-
 # make drives the build, binutils provides objcopy (ihex->bin in the kernel
-# Makefile), bash is the shell, sdcc is Debian's 4.2.0 (multi-arch; the +dfsg
-# packaging already omits the non-free PIC support), mtools provides
+# Makefile), bash is the shell, sdcc is Debian's (see SDCC_VERSION; multi-arch,
+# the +dfsg packaging already omits the non-free PIC support), mtools provides
 # mformat/mcopy (the tools-disk image target), zip serves the tools-zip
-# target. No host C compiler: mknexrom is shipped prebuilt and Z80 C goes
-# through sdcc.
+# target, libicu is needed by the .NET runtime. No host C compiler: mknexrom
+# is shipped prebuilt and Z80 C goes through sdcc.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        make binutils bash sdcc mtools zip \
+        make binutils bash sdcc mtools zip libicu76 \
     && rm -rf /var/lib/apt/lists/*
+RUN sdcc --version | grep -q " ${SDCC_VERSION} " \
+    || { echo "SDCC_VERSION=${SDCC_VERSION} but Debian's sdcc is: $(sdcc --version | head -1)" >&2; exit 1; }
+
+# The .NET runtime for Nestor80, which targets .NET 6: roll forward onto it.
+COPY --from=dotnet /usr/share/dotnet /usr/share/dotnet
+ENV DOTNET_ROOT=/usr/share/dotnet \
+    DOTNET_ROLL_FORWARD=LatestMajor
 
 # Keep the toolchain on PATH for login shells too (Debian's /etc/profile resets
 # PATH, which would otherwise drop the ENV PATH set below). sdcc lives in /usr/bin.

@@ -3,7 +3,7 @@
 A Docker image that bundles everything needed to build Nextor, develop Nextor drivers, and develop Nextor-aware tools, all without installing a Z80 toolchain on your host. It contains:
 
 - **[Nestor80](https://github.com/Konamiman/Nestor80)** - `N80` (assembler), `LK80` (linker), `LB80` (library manager).
-- **[SDCC](https://sdcc.sourceforge.net/)** - the Z80 C compiler (Debian's `sdcc` 4.2.0).
+- **[SDCC](https://sdcc.sourceforge.net/)** - the Z80 C compiler (Debian's `sdcc` 4.5.0).
 - **mknexrom** - combines a kernel base file with a driver into a ROM.
 - **make**, **binutils** (`objcopy`), **bash**, **mtools** (`mformat`/`mcopy`, used to build the tools disk image), **zip** (used to build the tools zip archive).
 - The **Nextor SDK** (asm + C, including ready to copy **driver/tool project templates**) and the **two kernel base-file variants** built from this repository's source.
@@ -352,7 +352,7 @@ docker build -f docker/Dockerfile \
 
 Why pass `NEXTOR_VERSION` at all? It stamps the version into the **[OCI labels](https://github.com/opencontainers/image-spec/blob/main/annotations.md)** (standardised key-value metadata baked into the image and readable later with `docker inspect`) and the baked **`NEXTOR_VERSION`** env var. Those are `LABEL`/`ENV` instructions, which accept only literals or build args - they can't `cat` the file the way a `RUN` can (`manifest.json` *is* written by a `RUN`, and the SDK's `nextor-kernel-version.txt` is produced by the kernel build). That's the whole reason the value is injected from outside, and why the wrapper exists. It defaults to `unknown` if omitted.
 
-The build is fully reproducible from source: it downloads pinned Nestor80 releases (per target arch), installs SDCC 4.2.0 from Debian's apt, compiles `mknexrom` from `buildtools/sources`, and builds the kernel base file via `make -C source/kernel`.
+The build is fully reproducible from source: it downloads pinned Nestor80 releases (per target arch), installs SDCC 4.5.0 from Debian's apt (the base is `debian:trixie-slim`, with the .NET runtime that Nestor80 needs copied from Microsoft's official image), compiles `mknexrom` from `buildtools/sources`, and builds the kernel base file via `make -C source/kernel`.
 
 ### Build arguments
 
@@ -365,13 +365,14 @@ Override with `--build-arg NAME=value`:
 | `N80_VERSION` | `1.3.7` | Nestor80 assembler release |
 | `LK80_VERSION` | `1.1.1` | Linkstor80 linker release |
 | `LB80_VERSION` | `1.0` | Libstor80 library manager release |
-| `SDCC_VERSION` | `4.2.0` | recorded in the manifest/labels; `sdcc` itself comes from Debian apt (also 4.2.0), so this only relabels |
+| `SDCC_VERSION` | `4.5.0` | recorded in the manifest/labels; `sdcc` itself comes from Debian apt, and the build fails if its version isn't this one |
 | `MKNEXROM_VERSION` | `1.2` | recorded in the manifest; `mknexrom` is compiled from source |
-| `DOTNET_TAG` | `8.0-bookworm-slim` | `dotnet/runtime` base image tag |
+| `DEBIAN_TAG` | `trixie-slim` | `debian` base image tag; it determines the `sdcc` version |
+| `DOTNET_TAG` | `10.0-noble` | `dotnet/runtime` image tag that the .NET runtime (for Nestor80) is copied from |
 
 The three Nestor80 tools are fetched from GitHub releases tagged `<tool>-v<version>` (`n80-v1.3.7`, `lk80-v1.1.1`, `lb80-v1.0`), so the version alone determines the download.
 
-Bumping a tool is a one-line change, e.g. `--build-arg N80_VERSION=1.3.8`; the new version automatically flows into `manifest.json` and the labels. (`sdcc` is the apt package, so `SDCC_VERSION` only changes the recorded label, not the installed compiler.)
+Bumping a tool is a one-line change, e.g. `--build-arg N80_VERSION=1.3.8`; the new version automatically flows into `manifest.json` and the labels. (`sdcc` is the apt package, so changing its version means changing `DEBIAN_TAG` and `SDCC_VERSION` together, plus the upstream tarball that `.github/actions/setup-toolchain` installs for the CI. Use a Debian or upstream SDCC build: builds made differently, such as Arch Linux's, can generate noticeably bigger code.)
 
 ---
 
