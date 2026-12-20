@@ -640,6 +640,13 @@ scan_dir_entry:
 ;	---------------------------------------
 
 not_deleted:
+	ld	a,(ix+DR_ATTRIBUTES)	;VFAT long file name entries have
+	and	3Fh			; read-only, hidden, system and
+	cp	0Fh			; volume attributes (0Fh, with the
+	jr	z,scan_dir_next		; two top bits ignored).  They are
+					; not volume names nor files, so
+					; ignore them completely.
+
 	call	FLST_NEW	;Create a new record for this
 				; entry in the file list.
 
