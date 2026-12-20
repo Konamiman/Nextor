@@ -81,7 +81,9 @@ def components_for(path):
         return {"disk"}
     if path.startswith("sdk/templates/"):
         return set()
-    if path.startswith(("source/", "sdk/")) or path == "docker/Dockerfile":
+    # The Dockerfile sets the Nestor80 versions and setup-toolchain the SDCC
+    # version that the dev build uses.
+    if path.startswith(("source/", "sdk/", ".github/actions/setup-toolchain/")) or path == "docker/Dockerfile":
         return set(CORE)
     return set()
 

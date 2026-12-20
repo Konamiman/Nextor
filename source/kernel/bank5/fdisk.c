@@ -1902,66 +1902,47 @@ int CalculateFatFileSystemParametersFat12(ulong fileSystemSizeInK, dosFilesystem
 	//Note: Partitions <=16M are defined to have at most 3 sectors per FAT,
 	//so that they can boot DOS 1. This limits the cluster count to 1021.
 
-	uint sectorsPerCluster;
+	//fileSystemSizeInK is at most MAX_FAT12_PARTITION_SIZE_IN_K (32768) here.
+	uint sizeInK = (uint)fileSystemSizeInK;
 	uint sectorsPerFat;
 	uint clusterCount;
-	ulong dataSectorsCount;
-	uint difference;
-	uint sectorsPerClusterPower;
+	uint dataSectorsCount;
+	byte sectorsPerClusterPower = 0;
+	uint sizeLimitInK = 2 * 1024;
 	uint maxClusterCount = MAX_FAT12_CLUSTER_COUNT;
 	uint maxSectorsPerFat = 12;
 
-	if(fileSystemSizeInK <= (2 * (ulong)1024)) {
-		sectorsPerClusterPower = 0;
-		sectorsPerCluster = 1;
-	} else if(fileSystemSizeInK <= (4 * (ulong)1024)) {
-		sectorsPerClusterPower = 1;
-		sectorsPerCluster = 2;
-	} else if(fileSystemSizeInK <= (8 * (ulong)1024)) {
-		sectorsPerClusterPower = 2;
-		sectorsPerCluster = 4;
-	} else if(fileSystemSizeInK <= (16 * (ulong)1024)) {
-		sectorsPerClusterPower = 3;
-		sectorsPerCluster = 8;
-	} else {
-		sectorsPerClusterPower = 4;
-		sectorsPerCluster = 16;
+	//Cluster size: 1 sector up to 2M, doubled for each doubling of size, at most 16.
+	while(sectorsPerClusterPower < 4 && sizeInK > sizeLimitInK) {
+		sectorsPerClusterPower++;
+		sizeLimitInK <<= 1;
 	}
 
-    if(fileSystemSizeInK <= (16 * (ulong)1024)) {
+    if(sizeInK <= (16 * 1024)) {
         maxClusterCount = 1021;
 		maxSectorsPerFat = 3;
-        sectorsPerCluster *= 4;
         sectorsPerClusterPower += 2;
     }
 
-	dataSectorsCount = (fileSystemSizeInK * 2) - (FAT12_ROOT_DIR_ENTRIES / DIR_ENTRIES_PER_SECTOR) - 1;
+	dataSectorsCount = (sizeInK * 2) - (FAT12_ROOT_DIR_ENTRIES / DIR_ENTRIES_PER_SECTOR) - 1;
 
 	clusterCount = dataSectorsCount >> sectorsPerClusterPower;
-	sectorsPerFat = ((uint)clusterCount + 2) * 3;
+	sectorsPerFat = ((clusterCount + 2) * 3 + 0x3FF) >> 10;
 
-	if((sectorsPerFat & 0x3FF) == 0) {
-		sectorsPerFat >>= 10;
-	} else {
-		sectorsPerFat >>= 10;
-		sectorsPerFat++;
-	}
-	
 	clusterCount = (dataSectorsCount - FAT_COPIES * sectorsPerFat) >> sectorsPerClusterPower;
-	dataSectorsCount = (uint)clusterCount * (uint)sectorsPerCluster;
 
 	if(clusterCount > maxClusterCount) {
-		difference = clusterCount - maxClusterCount;
 		clusterCount = maxClusterCount;
 		sectorsPerFat = maxSectorsPerFat;
-		dataSectorsCount -= difference * sectorsPerCluster;
 	}
 
-	parameters->totalSectors = dataSectorsCount + 1 + (sectorsPerFat * FAT_COPIES) + (FAT12_ROOT_DIR_ENTRIES / DIR_ENTRIES_PER_SECTOR);
+	dataSectorsCount = clusterCount << sectorsPerClusterPower;
+
+	parameters->totalSectors = (ulong)dataSectorsCount + 1 + (sectorsPerFat * FAT_COPIES) + (FAT12_ROOT_DIR_ENTRIES / DIR_ENTRIES_PER_SECTOR);
 	parameters->dataSectors = dataSectorsCount;
 	parameters->clusterCount = clusterCount;
 	parameters->sectorsPerFat = sectorsPerFat;
-	parameters->sectorsPerCluster = sectorsPerCluster;
+	parameters->sectorsPerCluster = 1 << sectorsPerClusterPower;
 	parameters->sectorsPerRootDirectory = (FAT12_ROOT_DIR_ENTRIES / DIR_ENTRIES_PER_SECTOR);
 	parameters->isFat16 = false;
 
@@ -1971,58 +1952,37 @@ int CalculateFatFileSystemParametersFat12(ulong fileSystemSizeInK, dosFilesystem
 
 int CalculateFatFileSystemParametersFat16(ulong fileSystemSizeInK, dosFilesystemParameters* parameters)
 {
-	byte sectorsPerCluster;
 	uint sectorsPerFat;
 	ulong clusterCount;
 	ulong dataSectorsCount;
-	uint sectorsPerClusterPower;
+	byte sectorsPerClusterPower = 2;
 	ulong fileSystemSizeInM = fileSystemSizeInK >> 10;
-	ulong difference;
+	uint sizeLimitInM = 128;
 
-	if(fileSystemSizeInM <= (ulong)128) {
-		sectorsPerClusterPower = 2;
-		sectorsPerCluster = 4;
-	} else if(fileSystemSizeInM <= (ulong)256) {
-		sectorsPerClusterPower = 3;
-		sectorsPerCluster = 8;
-	} else if(fileSystemSizeInM <= (ulong)512) {
-		sectorsPerClusterPower = 4;
-		sectorsPerCluster = 16;
-	} else if(fileSystemSizeInM <= (ulong)1024) {
-		sectorsPerClusterPower = 5;
-		sectorsPerCluster = 32;
-	} else if(fileSystemSizeInM <= (ulong)2048) {
-		sectorsPerClusterPower = 6;
-		sectorsPerCluster = 64;
-	} else {
-		sectorsPerClusterPower = 7;
-		sectorsPerCluster = 128;
+	//Cluster size: 4 sectors up to 128M, doubled for each doubling of size, at most 128.
+	while(sectorsPerClusterPower < 7 && fileSystemSizeInM > sizeLimitInM) {
+		sectorsPerClusterPower++;
+		sizeLimitInM <<= 1;
 	}
 
 	dataSectorsCount = (fileSystemSizeInK * 2) - (FAT16_ROOT_DIR_ENTRIES / DIR_ENTRIES_PER_SECTOR) - 1;
 	clusterCount = dataSectorsCount >> sectorsPerClusterPower;
-	sectorsPerFat = (clusterCount + 2) >> 8;
+	sectorsPerFat = (clusterCount + 2 + 0xFF) >> 8;
 
-	if(((clusterCount + 2) & 0xFF) != 0) {
-		sectorsPerFat++;
-	}
-
-	clusterCount = (dataSectorsCount - FAT_COPIES * sectorsPerFat);
-	clusterCount >>= sectorsPerClusterPower;
-    dataSectorsCount = clusterCount << sectorsPerClusterPower;
+	clusterCount = (dataSectorsCount - FAT_COPIES * sectorsPerFat) >> sectorsPerClusterPower;
 
 	if(clusterCount > MAX_FAT16_CLUSTER_COUNT) {
-		difference = clusterCount - MAX_FAT16_CLUSTER_COUNT;
 		clusterCount = MAX_FAT16_CLUSTER_COUNT;
 		sectorsPerFat = 256;
-		dataSectorsCount -= difference << sectorsPerClusterPower;
 	}
+
+	dataSectorsCount = clusterCount << sectorsPerClusterPower;
 
 	parameters->totalSectors = dataSectorsCount + 1 + (sectorsPerFat * FAT_COPIES) + (FAT16_ROOT_DIR_ENTRIES / DIR_ENTRIES_PER_SECTOR);
 	parameters->dataSectors = dataSectorsCount;
 	parameters->clusterCount = clusterCount;
 	parameters->sectorsPerFat = sectorsPerFat;
-	parameters->sectorsPerCluster = sectorsPerCluster;
+	parameters->sectorsPerCluster = 1 << sectorsPerClusterPower;
 	parameters->sectorsPerRootDirectory = (FAT16_ROOT_DIR_ENTRIES / DIR_ENTRIES_PER_SECTOR);
 	parameters->isFat16 = true;
 

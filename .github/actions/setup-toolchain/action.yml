@@ -17,17 +17,20 @@ runs:
         sudo apt update
         sudo apt install -y binutils gcc make curl mtools zip
 
-        # SDCC 4.2.0. This is the one toolchain version that is NOT read from
+        # SDCC 4.5.0. This is the one toolchain version that is NOT read from
         # docker/Dockerfile (see the next step): the Docker image installs
         # Debian's "sdcc" apt package, whose version is whatever Debian ships
-        # (SDCC_VERSION in the Dockerfile is only a label), while this job
+        # (the Dockerfile fails if it isn't SDCC_VERSION), while this job
         # needs a specific upstream tarball because the Ubuntu runner's apt
-        # package is a different version. Keep both at 4.2.0 by hand.
+        # package is a different version. Keep both at 4.5.0 by hand.
+        # Debian builds SDCC like upstream does, so both generate the same
+        # code; other builds (e.g. Arch Linux's) can generate bigger code.
+        SDCC_VERSION=4.5.0
         cd "$RUNNER_TEMP"
-        curl -Lo sdcc.tar.bz2 https://sourceforge.net/projects/sdcc/files/sdcc-linux-amd64/4.2.0/sdcc-4.2.0-amd64-unknown-linux2.5.tar.bz2/download
+        curl -Lo sdcc.tar.bz2 "https://sourceforge.net/projects/sdcc/files/sdcc-linux-amd64/$SDCC_VERSION/sdcc-$SDCC_VERSION-amd64-unknown-linux2.5.tar.bz2/download"
         mkdir sdcc
         tar xjf sdcc.tar.bz2 -C sdcc
-        sudo cp -r sdcc/sdcc-4.2.0/* /usr/local/
+        sudo cp -r "sdcc/sdcc-$SDCC_VERSION"/* /usr/local/
         rm -rf sdcc sdcc.tar.bz2
         sdcc -v
 
