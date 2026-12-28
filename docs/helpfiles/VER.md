@@ -20,7 +20,7 @@ The version numbers of the three main components of the Nextor disk system are d
 
 ```
 VER
-Nextor kernel version 3.0.1
+Nextor kernel version 3.0.2
 NEXTOR.SYS version 3.0
 Nextor command interpreter 3.0.1
 
