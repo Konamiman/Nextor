@@ -37,7 +37,7 @@
 	;	-------------------------------------------------------
 
 	db	13
-	db	"CHKDSK for Nextor v1.0- Check FAT12/FAT16 disk integrity",13,10
+	db	"CHKDSK for Nextor v1.01 - Check FAT12/FAT16 disk integrity",13,10
 	db	13,10
 	db	"Checks the integrity of the filesystem of a disk and optionally fixes",13,10
 	db	"the errors found. Requires Nextor.",13,10

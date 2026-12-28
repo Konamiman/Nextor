@@ -8,7 +8,7 @@
 # With no -t/--tag the image is tagged 'nextor-dev'. Any extra arguments pass
 # straight through to 'docker build', for example:
 #   docker/build.sh
-#   docker/build.sh -t ghcr.io/me/nextor-dev:3.0.1
+#   docker/build.sh -t ghcr.io/me/nextor-dev:3.0.2
 #   docker/build.sh --build-arg DEBIAN_TAG=bookworm-slim --build-arg SDCC_VERSION=4.2.0
 set -eu
 
